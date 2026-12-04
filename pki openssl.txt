@@ -171,6 +171,10 @@ chmod 777 -R ~/pki
 
 systemctl status apache2.service
 
+sudo /etc/hosts
+192.168.202.128 vaishnavi.com
+192.168.202.128 www.vaishnavi.com 
+
 
 export rootca subca and fullchain certs to the base machine then add those to certmgr.msc import then 
 then edit hosts file but as administrator  C:\Windows\System32\drivers\etc  
