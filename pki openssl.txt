@@ -1,0 +1,181 @@
+Enable Copy and Paste
+sudo apt update
+sudo apt install open-vm-tools open-vm-tools-desktop -y
+sudo reboot
+
+For dns installation and configuration
+https://ubuntu.com/server/docs/how-to/networking/install-dns/
+sudo apt install bind9
+sudo apt install dnsutils
+sudo vim /etc/bind/named.conf.options
+
+options {
+    forwarders {
+        1.2.3.4; # machine ip
+    };
+};
+
+sudo systemctl restart bind9.service
+
+sudo vim /etc/bind/named.conf.local
+zone "vaishnavi.com" {
+    type master;
+    file "/etc/bind/db.vaishnavi.com";
+};
+
+sudo vim /etc/bind/db.vaishnavi.com
+
+;
+; BIND data file for vaishnavi.com
+;
+$TTL    604800
+@       IN      SOA     vaishnavi.com. root.vaishnavi.com. (
+                              2         ; Serial
+                         604800         ; Refresh
+                          86400         ; Retry
+                        2419200         ; Expire
+                         604800 )       ; Negative Cache TTL
+
+@       IN      NS      ns.vaishnavi.com.
+@       IN      A       192.168.202.128
+ns      IN      A       192.168.202.128
+
+sudo systemctl restart bind9.service
+
+sudo vim /etc/bind/named.conf.local
+
+zone "202.168.192.in-addr.arpa" {
+    type master;
+    file "/etc/bind/db.192";
+};
+
+sudo vim /etc/bind/db.192
+
+;
+; BIND reverse data file for local 192.168.202.XXX net
+;
+$TTL    604800
+@       IN      SOA     ns.vaishnavi.com. root.vaishnavi.com. (
+                              2         ; Serial
+                         604800         ; Refresh
+                          86400         ; Retry
+                        2419200         ; Expire
+                         604800 )       ; Negative Cache TTL
+;
+@       IN      NS      ns.
+128      IN      PTR     ns.vaishnavi.com.
+
+sudo systemctl restart bind9.service
+
+Apache2
+sudo apt install apache2 -y
+
+sudo apt install openssl apache2 bind9 dnsutils openssh-server openssh-client -y
+
+Create certificate
+
+mkdir -p ~/pki/rootca/{certs,csr,private} ~/pki/subca/{certs,csr,private} ~/pki/web/{certs,csr,private}
+
+sudo apt install tree -y
+
+tree ~/pki
+
+chmod 777 ~/pki/*/private
+
+openssl genrsa -traditional -out ~/pki/rootca/private/rootca.key 2048
+
+ls ~/pki/rootca/private/
+
+openssl req -new -key ~/pki/rootca/private/rootca.key -out ~/pki/rootca/csr/rootca.csr -subj "/C=IN/ST=MH/L=PUNE/O=CDAC/OU=ACTS/CN=rootca/emailAddress=tp@cdac.in"
+
+cd ~/pki/rootca/
+
+vim rootca_ext.cnf
+
+basicConstraints = critical, CA:TRUE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = none
+keyUsage = keyCertSign, cRLSign
+nsCertType = sslCA, emailCA, objCA
+nsComment = "xca certificate"
+
+openssl x509 -req -in csr/rootca.csr -signkey private/rootca.key -out certs/rootca.crt -days 3653 -sha256 -extfile rootca_ext.cnf
+
+cd ~/pki/subca/
+
+openssl genrsa -traditional -out private/subca.key 2048
+
+openssl req -new -key private/subca.key -out csr/subca.csr -subj "/C=IN/ST=MH/L=PUNE/O=CDAC/OU=ACTS/CN=subca/emailAddress=tp@cdac.in"
+
+vim subca_ext.cnf
+
+authorityKeyIdentifier = keyid links to Root CA)
+basicConstraints = critical, CA:TRUE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+keyUsage = keyCertSign, cRLSign
+nsCertType = sslCA, emailCA, objCA
+nsComment = "xca certificate"
+
+openssl x509 -req -in csr/subca.csr -CA ../rootca/certs/rootca.crt -CAkey ../rootca/private/rootca.key -CAcreateserial -out certs/subca.crt -days 1826 -sha256 -extfile subca_ext.cnf
+
+cd ~/pki/web/
+
+openssl genrsa -traditional -out private/vaishnavi.com.key 2048
+
+ls private/
+
+openssl req -new -key private/vaishnavi.com.key -out csr/vaishnavi.com.csr -subj "/C=IN/ST=MH/L=PUNE/O=CDAC/OU=ACTS/CN=vaishnavi.com/emailAddress=tp@cdac.in"
+
+vim server_ext.cnf
+
+basicConstraints = critical, CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+keyUsage = critical, digitalSignature, nonRepudiation, keyEncipherment, keyAgreement
+extendedKeyUsage = serverAuth, clientAuth, codeSigning, emailProtection, timeStamping, 1.3.6.1.5.5.7.3.21, 1.2.840.113583.1.1.5
+subjectAltName = @alt_names
+nsCertType = server
+nsComment = "xca certificate"
+
+[alt_names]
+DNS.1 = vaishnavi.com
+DNS.2 = www.vaishnavi.com
+
+openssl x509 -req -in csr/vaishnavi.com.csr -CA ../subca/certs/subca.crt -CAkey ../subca/private/subca.key -CAcreateserial -out certs/vaishnavi.com.crt -days 365 -sha256 -extfile server_ext.cnf
+
+cat certs/vaishnavi.com.crt ../subca/certs/subca.crt > certs/chain.crt
+
+cat certs/vaishnavi.com.crt ../subca/certs/subca.crt ../rootca/certs/rootca.crt > certs/fullchain.crt
+
+grep -c BEGIN certs/chain.crt certs/fullchain.crt
+
+sudo vim /etc/apache2/sites-available/vaishnavi-ssl.conf
+
+<VirtualHost *:443>
+ServerName vaishnavi.com
+ServerAlias www.vaishnavi.com
+DocumentRoot /var/www/html
+SSLEngine on
+SSLCertificateFile /home/vaishnavi/pki/web/certs/fullchain.crt
+SSLCertificateKeyFile /home/vaishnavi/pki/web/private/vaishnavi.com.key
+</VirtualHost>
+
+cd /etc/apache2/sites-available
+
+sudo a2enmod ssl
+
+systemctl restart apache2
+
+chmod 777 -R ~/pki
+
+systemctl status apache2.service
+
+
+export rootca subca and fullchain certs to the base machine then add those to certmgr.msc import then 
+then edit hosts file but as administrator  C:\Windows\System32\drivers\etc  
+at the end add 
+192.168.202.128 vaishnavi.com
+save
+
+browser --> https://vaishnavi.com
