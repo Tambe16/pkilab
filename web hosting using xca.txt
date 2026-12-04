@@ -1,0 +1,92 @@
+sudo apt-get update -y
+
+sudo apt install -y bind9
+
+sudo apt install -y dnsutils
+
+ubuntu.com/server/docs/how-to/networking/install-dns
+
+sudo vim /etc/bind/named.conf.options
+
+options {
+        directory "/var/cache/bind";
+    forwarders {
+        192.168.202.128;
+    };
+};
+
+sudo vim /etc/bind/named.conf.local
+   
+
+//
+// Do any local configuration here
+//
+zone "pkiaug26.com" {
+    type master;
+    file "/etc/bind/db.pkiaug26.com";
+};
+
+zone "202.168.192.in-addr.arpa" {
+    type master;
+    file "/etc/bind/db.192";
+};
+   
+sudo vim /etc/bind/db.pkiaug26.com
+       
+;
+; BIND data file for pkiaug26.com
+;
+$TTL    604800
+@       IN      SOA     pkiaug26.com. root.pkiaug26.com. (
+                              2         ; Serial
+                         604800         ; Refresh
+                          86400         ; Retry
+                        2419200         ; Expire
+                         604800 )       ; Negative Cache TTL
+
+@       IN      NS      ns.pkiaug26.com.
+@       IN      A       192.168.202.128
+ns      IN      A       192.168.202.128
+
+sudo systemctl restart bind9.service
+
+sudo apt install openssh-client
+
+sudo apt install openssh-server
+
+create 3 private key and 3 certificate
+export 3 certificate and pkiaug26.pem private key
+
+cd /etc/apache2/sites-available
+
+ls
+
+sudo vim pkiaug26-ssl.conf
+
+<VirtualHost *:443>
+ServerName pkiaug26.com
+ServerAlias www.pkiaug26.com
+DocumentRoot /var/www/html
+SSLEngine on
+SSLCertificateFile /home/vaishnavi/Documents/pkiaug26/pkiaug26.com.pem
+SSLCertificateKeyFile /home/vaishnavi/Documents/pkiaug26/pkiaug26.pem
+SSLCACertificateFile /home/vaishnavi/Documents/pkiaug26/rootca.crt
+</VirtualHost>
+
+sudo apache2ctl configtest
+
+a2enmod ssl
+
+a2ensite pkiaug26-ssl
+
+sudo systemctl reload apache2.service
+
+sudo vim /etc/hosts (at the end of file)
+
+192.168.202.128 pkiaug26.com
+192.168.202.128 www.pkiaug26.com 
+
+add the rootca certificate in the browser
+
+search https://www.pkiaug26.com
+
